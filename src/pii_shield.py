@@ -11,7 +11,6 @@ Supports:
 import hashlib
 import ipaddress
 import json
-import sys
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
@@ -63,10 +62,12 @@ def _validate_endpoint(url: str) -> None:
             pass  # DNS failure -- request will fail naturally at call time
 
 
-_HASH_FIELD_SUFFIXES = ("_hash",)
+_HASH_FIELD_SUFFIXES = ("_hash", "_digest", "_checksum", "_hmac", "_signature")
 _HASH_FIELD_EXACT = frozenset({
     "signature_value", "public_key_id", "root_hash",
     "chain_hash", "previous_hash", "final_hash",
+    "content_hash", "diff_hash", "signed_hash",
+    "content_digest", "content_checksum", "content_hmac",
 })
 
 
@@ -300,20 +301,28 @@ class PIIShieldClient:
                 )
 
         if self.mode == "local":
-            # Kept only for compatibility; no built-in detector is implemented.
-            print("::warning::PII-Shield local mode provides no PII detection. Configure a remote endpoint for actual protection.", file=sys.stderr)
-            return PIIShieldResult(
-                sanitized_text=text,
-                changed=False,
-                redaction_count=0,
-                redactions_by_type={},
-                mode="local",
-                provider="passthrough",
-                input_hash=input_hash,
-                output_hash=input_hash,
-                signals=[],
-                metadata={"warning": "local mode is passthrough; configure remote endpoint for PII-Shield detection"},
-            )
+            try:
+                return self._sanitize_via_wasm(
+                    text=text,
+                    input_format=input_format,
+                    include_findings=include_findings,
+                    purpose=purpose,
+                )
+            except Exception as exc:
+                if self.fail_closed:
+                    raise PIIShieldError(f"Local PII-Shield failed: {exc}") from exc
+                return PIIShieldResult(
+                    sanitized_text=text,
+                    changed=False,
+                    redaction_count=0,
+                    redactions_by_type={},
+                    mode="local",
+                    provider="passthrough",
+                    input_hash=input_hash,
+                    output_hash=input_hash,
+                    signals=[],
+                    metadata={"warning": f"local mode failed; passthrough applied ({exc})"},
+                )
 
         return PIIShieldResult(
             sanitized_text=text,
@@ -370,7 +379,7 @@ class PIIShieldClient:
         if not result.changed:
             if preserved:
                 _reinject_hash_fields(work, preserved)
-            return work if preserved else document, result
+            return work, result
 
         try:
             sanitized_document = json.loads(result.sanitized_text)
@@ -402,7 +411,7 @@ class PIIShieldClient:
     ) -> PIIShieldResult:
         if self.endpoint and self.endpoint.lower().startswith("http"):
             return self._sanitize_via_http(text, input_format, include_findings, purpose)
-        return self._sanitize_via_wasm(text, input_format, include_findings, purpose)
+        raise PIIShieldError("PII-Shield endpoint must be an http(s) URL for remote mode")
 
     def _sanitize_via_http(
         self,
@@ -493,39 +502,27 @@ class PIIShieldClient:
         except ImportError:
             # Fallback for when running without package context (e.g. local tests)
             from adapters.pii_wasm_client import PIIWasmClient
-        
+
         client = PIIWasmClient()
-        # Note: WASM client currently only supports text redaction (ScanAndRedact)
-        # It does not yet support structured findings or config override via arguments in the same way 
-        # as the HTTP API (payload).
-        # However, for "The Leak Test", we primarily need redaction.
-        
-        # TODO: Pass configuration (safe_regex_list, etc) to WASM if not already handled by ENV vars.
-        # The current WASM implementation relies on ENV vars read by the Go process.
-        
+
         try:
             sanitized = client.redact(text)
         except Exception as exc:
-             raise RuntimeError(f"WASM PII-Shield failed: {exc}") from exc
+            raise RuntimeError(f"WASM PII-Shield failed: {exc}") from exc
 
-        # Mocking the rich response structure of the HTTP API for compatibility
-        # iterating over the redacted string to check if it changed
         changed = (sanitized != text)
-        redaction_count = 0
-        if changed:
-            # Simple heuristic since WASM doesn't return count yet
-            redaction_count = sanitized.count("[HIDDEN")
-            
+        redaction_count = sanitized.count("[HIDDEN") if changed else 0
+
         return PIIShieldResult(
             sanitized_text=sanitized,
             changed=changed,
             redaction_count=redaction_count,
-            redactions_by_type={}, # WASM simple output doesn't provide this yet
+            redactions_by_type={},
             mode="wasm-local",
             provider="pii-shield-wasm",
             input_hash=self._sha256(text),
             output_hash=self._sha256(sanitized),
-            signals=[], # WASM simple output doesn't provide signals yet
+            signals=[],
             metadata={
                 "input_format": input_format,
                 "engine": "wasm",

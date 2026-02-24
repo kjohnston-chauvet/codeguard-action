@@ -57,7 +57,8 @@ jobs:
           risk_threshold: L3
           # PII-Shield: strip secrets from AI prompts & evidence bundles
           pii_shield_enabled: true
-          pii_shield_endpoint: ${{ vars.PII_SHIELD_ENDPOINT }}  # or omit for local mode
+          pii_shield_mode: remote
+          pii_shield_endpoint: ${{ vars.PII_SHIELD_ENDPOINT }}
         env:
           PII_SHIELD_API_KEY: ${{ secrets.PII_SHIELD_API_KEY }}
       - uses: actions/upload-artifact@v4
@@ -725,14 +726,14 @@ docker run -d -p 8080:8080 \
 
 **Option 3: Local mode (no server needed)**
 
-CodeGuard includes a built-in local entropy detector that runs entirely within the GitHub Action runner. No PII-Shield server required -- just enable it:
+CodeGuard can run PII-Shield locally via the bundled WASM module, so no server is required:
 
 ```yaml
 pii_shield_enabled: true
-# No endpoint = local mode (entropy detection only, no HMAC)
+pii_shield_mode: local
 ```
 
-Local mode uses Shannon entropy analysis to flag high-entropy strings but cannot produce deterministic HMAC tokens (since there's no shared salt). Use remote mode for cross-bundle token consistency.
+Local mode uses the bundled detector; it cannot produce deterministic HMAC tokens (no shared salt), so use remote mode for cross-bundle token consistency.
 
 ### Where PII-Shield Runs in the Pipeline
 
@@ -763,6 +764,7 @@ The raw diff is **never** modified. PII-Shield operates on copies sent to AI mod
     openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
     # PII-Shield configuration
     pii_shield_enabled: true
+    pii_shield_mode: remote
     pii_shield_endpoint: https://pii-shield.your-org.internal/sanitize
     pii_shield_salt_fingerprint: sha256:your-org-salt-fingerprint
     pii_shield_fail_closed: true           # fail the action on sanitization error
@@ -777,7 +779,7 @@ The raw diff is **never** modified. PII-Shield operates on copies sent to AI mod
 |-------|---------|-------------|
 | `pii_shield_enabled` | `false` | Enable PII-Shield sanitization |
 | `pii_shield_mode` | `auto` | Detection mode: `auto`, `local`, or `remote` |
-| `pii_shield_endpoint` | `""` | Remote PII-Shield API URL (empty = local mode) |
+| `pii_shield_endpoint` | `""` | Remote PII-Shield API URL (required when pii_shield_mode=remote) |
 | `pii_shield_api_key` | `""` | API key for remote PII-Shield endpoint |
 | `pii_shield_timeout` | `5` | HTTP timeout in seconds for remote calls |
 | `pii_shield_salt_fingerprint` | `sha256:00000000` | Non-secret fingerprint identifying the HMAC salt |

@@ -13,7 +13,7 @@ import re
 import json
 import hashlib
 import concurrent.futures
-from typing import Any, Optional
+from typing import Any
 from dataclasses import dataclass, field, fields as dataclass_fields
 from unidiff import PatchSet
 
@@ -87,7 +87,7 @@ class AnalysisResult:
     raw_diff_hash: str = ""
     ai_diff_hash: str = ""
     pii_shield: dict = field(default_factory=lambda: {"enabled": False})
-    sanitization: Optional[dict] = None
+    sanitization: dict | None = None
 
     # -- dict-compatible interface for backward compatibility ---------------
 
@@ -344,9 +344,9 @@ class DiffAnalyzer:
         Args:
             diff_content: Raw diff content used for deterministic parsing and hashing.
             rubric: Rubric name.
-            tier_override: Optional risk tier override.
+            tier_override: Risk tier override.
             deliberate: Enable deliberation rounds for multi-model review.
-            ai_diff_content: Optional alternate diff content used only for AI prompts.
+            ai_diff_content: Alternate diff content used only for AI prompts.
                 This enables privacy-preserving redaction for model calls while
                 preserving raw-diff provenance for audit hashes.
 
@@ -356,7 +356,7 @@ class DiffAnalyzer:
         """
         try:
             patch = PatchSet(diff_content)
-        except Exception as e:
+        except Exception:
             return self._fallback_analysis(diff_content)
 
         files = []
@@ -1133,8 +1133,8 @@ Respond ONLY with the JSON object above."""
                 return self._anthropic_summary(diff_content, sensitive_zones)
             elif self.openai_key:
                 return self._openai_summary(diff_content, sensitive_zones)
-        except Exception as e:
-            return {"error": str(e), "fallback": True}
+        except Exception as exc:
+            return {"error": str(exc), "fallback": True}
 
         return {"summary": "AI analysis not available", "fallback": True}
 

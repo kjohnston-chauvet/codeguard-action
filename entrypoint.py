@@ -9,9 +9,8 @@ import json
 import os
 import sys
 import hashlib
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from github import Auth, Github
 from github.PullRequest import PullRequest
@@ -31,8 +30,10 @@ def get_env(name: str, default: str = "") -> str:
     return os.environ.get(name, default)
 
 
-def parse_bool(value: str) -> bool:
+def parse_bool(value: str | None) -> bool:
     """Parse boolean from string."""
+    if value is None:
+        return False
     return value.lower() in ("true", "1", "yes")
 
 
@@ -44,7 +45,7 @@ def parse_float(value: str, default: float) -> float:
         return default
 
 
-def resolve_path(raw: Optional[str], workspace: Path) -> Optional[Path]:
+def resolve_path(raw: str | None, workspace: Path) -> Path | None:
     """Resolve a possibly-relative path against the GitHub workspace."""
     if not raw:
         return None
@@ -55,10 +56,10 @@ def resolve_path(raw: Optional[str], workspace: Path) -> Optional[Path]:
 
 
 def resolve_existing_file(
-    raw: Optional[str],
+    raw: str | None,
     bases: list[Path],
     extensions: tuple[str, ...] = ("", ".yaml", ".yml"),
-) -> Optional[Path]:
+) -> Path | None:
     """Resolve an input path/name to an existing file across base directories."""
     if not raw:
         return None
@@ -254,7 +255,7 @@ def main():
         print(f"::error::Risk policy file not found: {risk_policy_path}")
         sys.exit(1)
 
-    rubric_path: Optional[Path] = None
+    rubric_path: Path | None = None
     builtin_rubrics = RiskClassifier.discover_builtin_rubrics(workspace)
     builtin_names = RiskClassifier.builtin_names(workspace)
     if rubric in builtin_rubrics:
@@ -284,7 +285,10 @@ def main():
         sys.exit(1)
 
     # Load event data
-    with open(github_event_path) as f:
+    if not github_event_path:
+        print("::error::GITHUB_EVENT_PATH is not set")
+        sys.exit(1)
+    with open(github_event_path, encoding="utf-8") as f:
         event = json.load(f)
 
     # Get PR number
@@ -435,8 +439,16 @@ def main():
 
     # Risk threshold context
     tier_order = ["L0", "L1", "L2", "L3", "L4"]
-    threshold_index = tier_order.index(risk_threshold)
-    risk_index = tier_order.index(risk_tier)
+    try:
+        threshold_index = tier_order.index(risk_threshold)
+    except ValueError:
+        print(f"::warning::Unknown risk threshold '{risk_threshold}', defaulting to L3")
+        threshold_index = tier_order.index("L3")
+    try:
+        risk_index = tier_order.index(risk_tier)
+    except ValueError:
+        print(f"::warning::Unknown risk tier '{risk_tier}', defaulting to L4")
+        risk_index = tier_order.index("L4")
     tier_exceeds_threshold = risk_index >= threshold_index
 
     # --- Decision Engine ---
@@ -714,7 +726,7 @@ _EXTENSION_LANES: dict[str, str] = {
 }
 
 
-def detect_guard_lane(filename: str) -> Optional[str]:
+def detect_guard_lane(filename: str) -> str | None:
     """Return the guard lane for *filename* based on its extension.
 
     Returns ``None`` when the file should use the default code lane.
@@ -723,12 +735,12 @@ def detect_guard_lane(filename: str) -> Optional[str]:
     return _EXTENSION_LANES.get(ext)
 
 
-def group_files_by_lane(filenames: list[str]) -> dict[Optional[str], list[str]]:
+def group_files_by_lane(filenames: list[str]) -> dict[str | None, list[str]]:
     """Group *filenames* by their guard lane.
 
     Returns a dict keyed by lane name (or ``None`` for the default code lane).
     """
-    groups: dict[Optional[str], list[str]] = {}
+    groups: dict[str | None, list[str]] = {}
     for name in filenames:
         lane = detect_guard_lane(name)
         groups.setdefault(lane, []).append(name)

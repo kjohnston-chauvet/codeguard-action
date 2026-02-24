@@ -111,6 +111,7 @@ Next steps (when you're ready):
   Add a compliance rubric       rubric: soc2       (or hipaa, pci-dss)
   Block high-risk merges        fail_on_high_risk: true
   Enable PII redaction          pii_shield_enabled: true
+                                pii_shield_mode: local
   Upload to Security tab        upload_sarif: true
   Auto-merge clean PRs          auto_merge: true
   Use specific models           model_1: anthropic/claude-sonnet-4.5
@@ -154,6 +155,8 @@ Enterprise (multi-model + PII protection + SARIF):
     fail_on_high_risk: true
     upload_sarif: true
     pii_shield_enabled: true
+    pii_shield_mode: remote
+    pii_shield_endpoint: https://pii-shield.your-org.internal/sanitize
     model_1: anthropic/claude-sonnet-4.5
     model_2: openai/gpt-4.1
     model_3: google/gemini-2.5-flash
