@@ -129,10 +129,17 @@ def _init_sanitization_summary(
     salt_fingerprint: str,
 ) -> dict[str, Any]:
     details = pii_result.to_metadata().get("details", {})
+    if pii_result.mode == "remote":
+        method = "provider_native"
+    elif pii_result.mode in {"local", "wasm-local"}:
+        method = "local_wasm"
+    else:
+        method = "passthrough"
+
     return {
         "engine_name": "pii-shield",
         "engine_version": str(details.get("engine_version") or details.get("schema_version") or "unknown"),
-        "method": "provider_native" if pii_result.mode == "remote" else "deterministic_hmac",
+        "method": method,
         "token_format": "[HIDDEN:<id>]",
         "salt_fingerprint": salt_fingerprint,
         "redaction_count": 0,
@@ -278,7 +285,6 @@ def main():
     github_event_path = get_env("GITHUB_EVENT_PATH")
     github_repository = get_env("GITHUB_REPOSITORY")
     github_sha = get_env("GITHUB_SHA")
-    github_ref = get_env("GITHUB_REF")
 
     if not github_token:
         print("::error::GitHub token is required")
